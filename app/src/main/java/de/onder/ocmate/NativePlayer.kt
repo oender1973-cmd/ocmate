@@ -19,7 +19,9 @@ import androidx.media3.common.VideoSize
 import androidx.media3.common.text.CueGroup
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
@@ -47,6 +49,9 @@ class NativePlayer(
     private var pixelRatio = 1f
     /** Bildformat: "" = Original mit Balken, "zoom" = füllt und schneidet ab, "fill" = strecken */
     private var fit = ""
+    /** Name des Video-Decoders, für die Stream-Info in den Optionen */
+    private var decoder = ""
+    private var currentId = 0
 
     /** Position, Dauer und Zustand als JSON; wird zweimal pro Sekunde aufgefrischt. */
     @Volatile var state: String = "{}"
@@ -66,6 +71,10 @@ class NativePlayer(
                 .put("buffering", p.playbackState == Player.STATE_BUFFERING)
                 .put("w", videoW)
                 .put("h", videoH)
+                .put("v", videoInfo(p))
+                .put("a", audioInfo(p))
+                .put("dec", decoder)
+                .put("drop", p.videoDecoderCounters?.droppedBufferCount ?: 0)
                 .toString()
             main.postDelayed(this, 500)
         }
@@ -79,6 +88,28 @@ class NativePlayer(
 
     fun play(id: Int, url: String, userAgent: String, startMs: Long) {
         main.post {
+            currentId = id
+            open(id, url, userAgent, startMs, false)
+        }
+    }
+
+    private fun videoInfo(p: ExoPlayer): String {
+        val f = p.videoFormat ?: return ""
+        val codec = (f.sampleMimeType ?: "").substringAfter('/')
+        val fps = if (f.frameRate > 0) " ${Math.round(f.frameRate)}fps" else ""
+        return "$codec ${f.width}x${f.height}$fps".trim()
+    }
+
+    private fun audioInfo(p: ExoPlayer): String {
+        val f = p.audioFormat ?: return ""
+        val codec = (f.sampleMimeType ?: "").substringAfter('/')
+        val ch = if (f.channelCount > 0) " ${f.channelCount}ch" else ""
+        return "$codec$ch".trim()
+    }
+
+    /** forceHls: Adresse ohne .m3u8, die sich beim ersten Versuch als HLS-Liste herausgestellt hat. */
+    private fun open(id: Int, url: String, userAgent: String, startMs: Long, forceHls: Boolean) {
+        run {
             release()
             val http = DefaultHttpDataSource.Factory()
                 .setUserAgent(userAgent)
@@ -91,7 +122,9 @@ class NativePlayer(
                     DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS
             )
             val sources = DefaultMediaSourceFactory(http, extractors)
-            val p = ExoPlayer.Builder(activity).setMediaSourceFactory(sources).build()
+            // Fällt der bevorzugte Decoder aus (z. B. bei 4K), den nächsten passenden des Geräts nehmen
+            val renderers = DefaultRenderersFactory(activity).setEnableDecoderFallback(true)
+            val p = ExoPlayer.Builder(activity, renderers).setMediaSourceFactory(sources).build()
             p.setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -100,12 +133,28 @@ class NativePlayer(
                 true
             )
             p.setVideoSurfaceView(surface)
-            p.addListener(listener(id))
+            val looksHls = Regex("\\.m3u8(\\?|$)", RegexOption.IGNORE_CASE).containsMatchIn(url)
+            p.addListener(listener(id) { error ->
+                // Datei nicht als Video erkannt: Viele Anbieter liefern HLS-Listen unter Adressen ohne .m3u8
+                if (error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED && !looksHls && !forceHls) {
+                    main.post { if (currentId == id && active) open(id, url, userAgent, startMs, true) }
+                    true
+                } else false
+            })
+            decoder = ""
+            p.addAnalyticsListener(object : AnalyticsListener {
+                override fun onVideoDecoderInitialized(
+                    eventTime: AnalyticsListener.EventTime,
+                    decoderName: String,
+                    initializedTimestampMs: Long,
+                    initializationDurationMs: Long
+                ) {
+                    decoder = decoderName
+                }
+            })
 
             val item = MediaItem.Builder().setUri(Uri.parse(url))
-            if (Regex("\\.m3u8(\\?|$)", RegexOption.IGNORE_CASE).containsMatchIn(url)) {
-                item.setMimeType(MimeTypes.APPLICATION_M3U8)
-            }
+            if (looksHls || forceHls) item.setMimeType(MimeTypes.APPLICATION_M3U8)
             p.setMediaItem(item.build(), if (startMs > 0) startMs else C.TIME_UNSET)
             p.playWhenReady = true
             p.prepare()
@@ -206,7 +255,7 @@ class NativePlayer(
         emit("window.ocPlayer&&ocPlayer($id,${JSONObject.quote(event)},${JSONObject.quote(data)})")
     }
 
-    private fun listener(id: Int) = object : Player.Listener {
+    private fun listener(id: Int, retry: (PlaybackException) -> Boolean) = object : Player.Listener {
         private var announced = false
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -225,13 +274,15 @@ class NativePlayer(
                 p.prepare()
                 return
             }
+            if (retry(error)) return
             var msg = error.errorCodeName
             val cause = error.cause
             if (cause is HttpDataSource.InvalidResponseCodeException) {
                 msg += " · HTTP ${cause.responseCode}"
             } else {
                 val text = cause?.message
-                if (text != null) msg += " · " + text.take(100)
+                if (cause != null) msg += " · " + cause.javaClass.simpleName
+                if (text != null) msg += " · " + text.take(120)
             }
             send(id, "error", msg)
         }

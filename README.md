@@ -101,3 +101,11 @@ Die iPhone-Version liegt im Ordner `ios/` (Swift, gleiche Oberfläche). GitHub b
 - **Merkliste** für Filme und Serien (Menü-Taste ☰ auf dem Titel oder „Merken“ im Fenster), **Suche über die ganze Bibliothek** statt nur in einer Kategorie.
 - **Externer Player:** Sender oder Film an VLC, MX Player o. Ä. übergeben (Android/Fire TV: Auswahl des Systems; iPhone: VLC).
 - **Kleinigkeiten:** Kanäle A–Z sortieren, EPG-Intervall wählbar, Auflösung (4K/1080p) in der Einblendung, AirPlay auf dem iPhone.
+
+## Neu in 3.2
+
+- **Player gibt nicht mehr so schnell auf:** Bricht ein laufender Sender ab oder bleibt das Bild stehen, verbindet OCMate bis zu dreimal neu. Kommt 25 Sekunden lang keine Antwort, erscheint eine Meldung statt ewigem Warten.
+- **Ausweich-Player:** Kann der Geräte-Player (Fire TV / Android) einen Sender nicht abspielen, versucht OCMate automatisch den Web-Player.
+- **4K:** Fällt der bevorzugte Decoder des Geräts aus, wird der nächste passende genommen.
+- **HLS ohne .m3u8:** Adressen ohne Endung, die eine HLS-Liste liefern, werden erkannt.
+- **Stream-Info:** Optionen zeigen Codec, Auflösung, Ton, Decoder und ausgelassene Bilder – hilfreich bei Fehlermeldungen.
