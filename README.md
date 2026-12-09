@@ -109,3 +109,8 @@ Die iPhone-Version liegt im Ordner `ios/` (Swift, gleiche Oberfläche). GitHub b
 - **4K:** Fällt der bevorzugte Decoder des Geräts aus, wird der nächste passende genommen.
 - **HLS ohne .m3u8:** Adressen ohne Endung, die eine HLS-Liste liefern, werden erkannt.
 - **Stream-Info:** Optionen zeigen Codec, Auflösung, Ton, Decoder und ausgelassene Bilder – hilfreich bei Fehlermeldungen.
+
+## Neu in 3.3
+
+- **Abo-Hinweise (Xtream):** OCMate meldet, wenn das Abo abgelaufen ist, in den nächsten 7 Tagen abläuft oder alle Verbindungen belegt sind. Unter Einstellungen → Quellen stehen Testzugang und belegte Verbindungen.
+- **Qualitätskennzeichen:** Sender mit 4K, FHD oder HEVC im Namen tragen ein Kennzeichen in der Senderliste.

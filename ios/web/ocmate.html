@@ -447,7 +447,7 @@ const uid=()=>Math.random().toString(36).slice(2,10);
 const IS_TIZEN=!!window.tizen;
 const IS_IOS_APP=location.protocol==='ocmate:';
 const IN_APP=location.hostname==='appassets.androidplatform.net'||IS_TIZEN||IS_IOS_APP;
-const APP_VER='3.2';
+const APP_VER='3.3';
 const UA_PRESETS=[['','Standard (Player-Kennung, empfohlen)'],['webview','Browser (WebView)'],['Lavf/58.76.100','FFmpeg / Lavf'],['okhttp/4.12.0','OkHttp (Android-Player)']];
 const nativeStop=()=>{try{if(window.OCNative&&OCNative.stopStreams)OCNative.stopStreams()}catch(e){}};
 function applyUA(){try{if(window.OCNative&&OCNative.setUserAgent)OCNative.setUserAgent(P.ua||'')}catch(e){}}
@@ -558,10 +558,22 @@ async function loadXtream(p){
     catchup:+s.tv_archive===1?{mode:'xc',days:+s.tv_archive_duration||1,source:''}:null,
     xc:{base:b,user:u,pass:pw,id:s.stream_id,ext}}));
   const exp=info&&info.user_info&&info.user_info.exp_date?+info.user_info.exp_date*1000:0;
-  return{list,epgUrl:`${b}/xmltv.php?${q}`,exp};
+  const ui=(info&&info.user_info)||{};
+  const acct={max:+ui.max_connections||0,act:+ui.active_cons||0,status:String(ui.status||''),trial:String(ui.is_trial||'0')==='1'};
+  return{list,epgUrl:`${b}/xmltv.php?${q}`,exp,acct};
 }
 
 /* ---------- Kanäle aufbereiten ---------- */
+/* Abo-Hinweise aus den Kontodaten des Anbieters: abgelaufen, läuft bald ab, alle Verbindungen belegt */
+function acctText(p){const a=p&&p.acct;if(!a)return'';return[a.status&&!/^active$/i.test(a.status)?'Status: '+a.status:'',a.trial?'Testzugang':'',a.max?`${a.act} von ${a.max} ${a.max===1?'Verbindung':'Verbindungen'} belegt`:''].filter(Boolean).join(' · ')}
+function acctHint(p){const a=p.acct||{},d=p.exp?Math.ceil((p.exp-Date.now())/864e5):null;
+  if(/expired/i.test(a.status)||(d!==null&&d<=0))toast(`Abo bei „${p.name}“ ist abgelaufen${p.exp?' ('+new Date(p.exp).toLocaleDateString('de-DE')+')':''}. Sender starten vermutlich nicht.`,7000);
+  else if(/banned|disabled/i.test(a.status))toast(`Der Anbieter meldet für „${p.name}“ den Status ${a.status}.`,7000);
+  else if(d!==null&&d<=7)toast(`Abo bei „${p.name}“ läuft in ${d} ${d===1?'Tag':'Tagen'} ab.`,6000);
+  else if(a.max&&a.act>=a.max)toast(`Bei „${p.name}“ sind schon alle ${a.max} Verbindungen belegt. Läuft der Anbieter noch auf einem anderen Gerät?`,7000)}
+/* Qualitätskennzeichen aus dem Sendernamen (4K, FHD, HEVC) */
+function qTag(c){if(c._q!==undefined)return c._q;const n=c.name||'';
+  return c._q=/(^|[^a-z0-9])(4k|uhd|2160p?)([^a-z0-9]|$)|ᵁᴴᴰ|⁴ᴷ/i.test(n)?'4K':/(^|[^a-z0-9])(fhd|1080p?)([^a-z0-9]|$)|ᶠᴴᴰ/i.test(n)?'FHD':/(^|[^a-z0-9])(hevc|h\.?265)([^a-z0-9]|$)/i.test(n)?'HEVC':''}
 function finalize(list){
   const seen=new Map();let n=0;
   list.forEach(c=>{n++;if(!c.num)c.num=n;let k=c.pid+'|'+c.name+'|'+c.tvgId;const d=seen.get(k)||0;seen.set(k,d+1);if(d)k+='#'+d;c.key=k});
@@ -934,7 +946,7 @@ const PL={
     return!on}
 };
 const stalled=()=>AV.on?(AV.kind==='nat'&&!!PL.state().buffering):(!video.paused&&!video.ended&&video.readyState<3&&!!(video._hls||video._ts||video.getAttribute('src')));
-function playFail(k,det){showStage(`<div class="big err">Wiedergabe nicht möglich</div>${ERR[k]||ERR.media}${det?`<div class="note mono" style="margin-top:10px">${esc(det)}</div>`:''}${hasExt()&&S.nowUrl?'<div style="margin-top:12px"><button class="btn" id="bExt" type="button">In externem Player öffnen</button></div>':''}`);const b=$('#bExt');if(b)b.onclick=()=>extOpen()}
+function playFail(k,det){const ap=pl(),gone=k==='net'&&ap&&ap.exp&&ap.exp<Date.now();showStage(`<div class="big err">Wiedergabe nicht möglich</div>${gone?'Dein Abo bei diesem Anbieter ist laut Kontodaten am '+new Date(ap.exp).toLocaleDateString('de-DE')+' abgelaufen.':ERR[k]||ERR.media}${det?`<div class="note mono" style="margin-top:10px">${esc(det)}</div>`:''}${hasExt()&&S.nowUrl?'<div style="margin-top:12px"><button class="btn" id="bExt" type="button">In externem Player öffnen</button></div>':''}`);const b=$('#bExt');if(b)b.onclick=()=>extOpen()}
 function endVodQuiet(){if(!S.vodNow)return;vodSave();clearInterval(S.vodTimer);S.vodNow=null;S.speed=1;$('#vodHud').hidden=true;video.controls=!isFs()}
 async function play(c,opts={}){
   if(!c)return;
@@ -1031,7 +1043,7 @@ function renderGroups(){
 function logoHTML(c){return`<span class="logo">${esc(initials(c.name))}${c.logo?`<img src="${esc(c.logo)}" alt="" loading="lazy" onerror="this.remove()">`:''}</span>`}
 function rowInner(c){
   const lock=isLocked(c)&&!S.unlocked;const p=lock?null:curProg(c);
-  return`<span class="num">${c.num}</span>${logoHTML(c)}<span class="meta"><span class="nm">${esc(c.name)}</span>${lock?'<span class="now">Gesperrt</span>':p?`<span class="now">${esc(p.title)}</span><span class="bar"><i style="width:${pct(p).toFixed(1)}%"></i></span>`:'<span class="now">Keine Programminfo</span>'}</span><span class="flags">${isFav(c)?ic('star','fill fav sm'):''}${c.catchup?ic('archive','sm'):''}${isLocked(c)?ic('lock','sm'):''}</span>`;
+  return`<span class="num">${c.num}</span>${logoHTML(c)}<span class="meta"><span class="nm">${esc(c.name)}</span>${lock?'<span class="now">Gesperrt</span>':p?`<span class="now">${esc(p.title)}</span><span class="bar"><i style="width:${pct(p).toFixed(1)}%"></i></span>`:'<span class="now">Keine Programminfo</span>'}</span><span class="flags">${qTag(c)?`<span class="tag res">${qTag(c)}</span>`:''}${isFav(c)?ic('star','fill fav sm'):''}${c.catchup?ic('archive','sm'):''}${isLocked(c)?ic('lock','sm'):''}</span>`;
 }
 function rowHTML(c){return`<button class="row${S.current&&S.current.key===c.key?' on':''}" data-key="${esc(c.key)}">${rowInner(c)}</button>`}
 /* Neuaufbau ohne Fokus- und Scrollverlust (wichtig für die Fernbedienung) */
@@ -1201,7 +1213,7 @@ const TXT='autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck=
 function renderSettings(){
   const p=pl(),pid=P.activeId,e=S.epgInfo,D=(addDraft&&addDraft.mode===addMode)?addDraft:{};
   const plRows=P.playlists.map(x=>{const meta=x.type==='xtream'?`Xtream · ${esc(x.server)} · ${esc(x.user)}`:x.type==='file'?'M3U-Datei'+(x.volatile?' · nicht gespeichert, nach Neustart erneut hochladen':''):x.type==='demo'?'Eingebaute Testkanäle':`M3U · ${esc(x.url)}`;
-    return`<div class="plrow"><div class="pmeta"><b>${esc(x.name)}${x.id===pid?' <span class="tag live" style="margin-left:6px">Aktiv</span>':''}</b><small>${meta}${x.exp?` · Abo bis ${new Date(x.exp).toLocaleDateString('de-DE')}`:''}</small></div><div class="acts">${x.id!==pid?`<button class="btn" data-act="use" data-id="${x.id}">Aktivieren</button>`:`<button class="btn" data-act="reload" data-id="${x.id}">Neu laden</button>`}<button class="btn danger" data-act="del" data-id="${x.id}">${delArm===x.id?'Wirklich löschen?':'Löschen'}</button></div></div>`}).join('')||'<p class="sub">Keine Playlist vorhanden.</p>';
+    return`<div class="plrow"><div class="pmeta"><b>${esc(x.name)}${x.id===pid?' <span class="tag live" style="margin-left:6px">Aktiv</span>':''}</b><small>${meta}${x.exp?` · Abo bis ${new Date(x.exp).toLocaleDateString('de-DE')}`:''}${acctText(x)?' · '+esc(acctText(x)):''}</small></div><div class="acts">${x.id!==pid?`<button class="btn" data-act="use" data-id="${x.id}">Aktivieren</button>`:`<button class="btn" data-act="reload" data-id="${x.id}">Neu laden</button>`}<button class="btn danger" data-act="del" data-id="${x.id}">${delArm===x.id?'Wirklich löschen?':'Löschen'}</button></div></div>`}).join('')||'<p class="sub">Keine Playlist vorhanden.</p>';
   const lockedPid=arrOf(P.locked,pid),hiddenPid=arrOf(P.hidden,pid);
   const epgState=e.state==='ok'?`${e.matched} von ${S.channels.length} Kanälen zugeordnet · ${e.progs.toLocaleString('de-DE')} Sendungen · Stand ${dayLabel(e.at)} ${hm(e.at)}${e.refreshing?' · wird im Hintergrund aktualisiert':''}${e.warn?' · Aktualisierung fehlgeschlagen: '+esc(e.warn):''}`:e.state==='busy'?'Wird geladen…':e.state==='err'?'Fehler: '+esc(e.msg):'Kein EPG geladen.';
   $('#set').innerHTML=`
@@ -1397,7 +1409,7 @@ function pickChannel(title){
       $('#pkL').onclick=e=>{const r=e.target.closest('.row');if(r)closeModal(S.byKey.get(r.dataset.key))};$('#pkQ').focus()})})
 }
 let toastT=null;
-function toast(t){const el=$('#toast');el.textContent=t;el.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>el.hidden=true,3200)}
+function toast(t,ms){const el=$('#toast');el.textContent=t;el.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>el.hidden=true,ms||3200)}
 
 /* ---------- Navigation ---------- */
 function go(v){
@@ -1426,7 +1438,7 @@ async function activate(id){
     if(p.type==='demo')r=parseM3U(DEMO_M3U,p.id);
     else if(p.type==='url'){const txt=await fetchText(p.url);if(!/#EXTINF/i.test(txt))throw new Error('Unter dem Link liegt keine M3U-Playlist.');r=parseM3U(txt,p.id)}
     else if(p.type==='file'){const txt=S.volatileText[p.id]||loadText(p.id);if(!txt)throw new Error('Die Datei ist nicht mehr gespeichert. Bitte erneut hinzufügen.');r=parseM3U(txt,p.id)}
-    else if(p.type==='xtream'){r=await loadXtream(p);if(r.exp){p.exp=r.exp;save()}}
+    else if(p.type==='xtream'){r=await loadXtream(p);p.exp=r.exp||0;p.acct=r.acct;save();setTimeout(()=>acctHint(p),3600)}
     if(P.activeId!==id)return;
     finalize(r.list);S.headerEpg=r.epgUrl||'';
   }catch(e){S.loadErr=netMsg(e)}
