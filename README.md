@@ -129,3 +129,10 @@ Die iPhone-Version liegt im Ordner `ios/` (Swift, gleiche Oberfläche). GitHub b
 
 - **iPhone wieder wie 3.0:** Sender starten zuerst über den Apple-Player (HLS), die AirPlay-Umstellung aus 3.1 ist zurückgenommen. MPEG-TS wird nur noch als zweiter Versuch genutzt.
 - Playlists, EPG und API laufen auf dem iPhone wieder über den bewährten Abruf; nur Live-TS wird stückweise durchgereicht.
+
+## Neu in 3.7
+
+- **Farbschemata:** Einstellungen → Allgemein → Farbschema (Standard, Tiefschwarz, Mitternachtsblau, Smaragd, Koralle).
+- **Einzelne Sender ausblenden:** Optionen im laufenden Bild → „Sender ausblenden"; rückgängig unter Einstellungen → Allgemein.
+- **Geschwindigkeitstest:** Einstellungen → Allgemein, zeigt Mbit/s und ob es für HD oder 4K reicht.
+- **Film- und Seriendetails:** Besetzung, Regie und Genre aus den Angaben des Anbieters.

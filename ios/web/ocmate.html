@@ -449,7 +449,7 @@ const uid=()=>Math.random().toString(36).slice(2,10);
 const IS_TIZEN=!!window.tizen;
 const IS_IOS_APP=location.protocol==='ocmate:';
 const IN_APP=location.hostname==='appassets.androidplatform.net'||IS_TIZEN||IS_IOS_APP;
-const APP_VER='3.6';
+const APP_VER='3.7';
 const UA_PRESETS=[['','Standard (Player-Kennung, empfohlen)'],['webview','Browser (WebView)'],['Lavf/58.76.100','FFmpeg / Lavf'],['okhttp/4.12.0','OkHttp (Android-Player)']];
 const nativeStop=()=>{try{if(window.OCNative&&OCNative.stopStreams)OCNative.stopStreams()}catch(e){}};
 function applyUA(){try{if(window.OCNative&&OCNative.setUserAgent)OCNative.setUserAgent(P.ua||'')}catch(e){}}
@@ -474,7 +474,7 @@ const ic=(n,cls='')=>`<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="tr
 /* ---------- Speicher ---------- */
 const LS='ocmate.v1';
 function loadP(){try{return JSON.parse(localStorage.getItem(LS))||{}}catch(e){return{}}}
-const P=Object.assign({playlists:[],activeId:null,fav:{},favGroups:{},hist:{},hidden:{},locked:{},vodPos:{},vodFav:{},rem:{},pin:'',epgOffset:0,last:{},xtExt:'m3u8',fit:'',autoStart:'',sort:'',epgTtl:12},loadP());
+const P=Object.assign({playlists:[],activeId:null,fav:{},favGroups:{},hist:{},hidden:{},hiddenCh:{},theme:'',locked:{},vodPos:{},vodFav:{},rem:{},pin:'',epgOffset:0,last:{},xtExt:'m3u8',fit:'',autoStart:'',sort:'',epgTtl:12},loadP());
 /* Kindersicherung: Die PIN wird nur als Prüfwert gespeichert. Das hält Kinder ab, ist aber kein Schutz gegen Fachleute. */
 function pinHash(pin){let h1=0xdeadbeef^pin.length,h2=0x41c6ce57;const t='ocmate|'+pin;
   for(let r=0;r<1500;r++)for(let i=0;i<t.length;i++){const ch=t.charCodeAt(i)+r;h1=Math.imul(h1^ch,2654435761);h2=Math.imul(h2^ch,1597334677)}
@@ -603,7 +603,22 @@ function groupTag(n){const s=String(n).trim();
   if(!m)m=s.match(/^([A-Z][A-Z0-9]{1,3})\s*(?:[:|\-\u2013\u2014]|[^\w\s.,'"()])/);
   if(!m){const k=s.match(/^([A-Z]{2,4})\s+\S/);if(k&&COUNTRY[k[1]]&&k[1]!=='VIP'&&k[1]!=='PPV')m=k}
   return m?m[1]:''}
-const isHidden=c=>arrOf(P.hidden,c.pid).includes(c.group);
+const hidSet=()=>S._hc&&S._hcPid===P.activeId?S._hc:(S._hcPid=P.activeId,S._hc=new Set(arrOf(P.hiddenCh,P.activeId)));
+const isHidden=c=>arrOf(P.hidden,c.pid).includes(c.group)||hidSet().has(c.key);
+function hideChannel(c){const L=arrOf(P.hiddenCh,P.activeId);if(L.indexOf(c.key)<0)L.push(c.key);S._hc=null;save();renderGroups();renderChannels();toast(c.name+' ausgeblendet. Rückgängig unter Einstellungen → Allgemein.',5000)}
+/* Farbschemata: nur die Farbvariablen werden getauscht */
+const THEMES={'':['Standard (Bernstein)',{}],black:['Tiefschwarz',{'--bg':'#000','--panel':'#07090c','--raise':'#10151b','--raise-2':'#18202a','--line':'#1c2733'}],
+  blue:['Mitternachtsblau',{'--bg':'#0a1020','--panel':'#0f1830','--raise':'#16223f','--raise-2':'#1d2c50','--line':'#24365e','--tally':'#5cc8ff','--tally-ink':'#04121c'}],
+  green:['Smaragd',{'--tally':'#3ecf8e','--tally-ink':'#04160d'}],red:['Koralle',{'--tally':'#ff6b5e','--tally-ink':'#1c0503'}]};
+function applyTheme(){const st=document.documentElement.style,t=(THEMES[P.theme]||THEMES[''])[1];
+  ['--bg','--panel','--raise','--raise-2','--line','--tally','--tally-ink'].forEach(k=>{if(t[k])st.setProperty(k,t[k]);else st.removeProperty(k)});
+  const m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('content',t['--bg']||'#0b0f14')}
+/* Geschwindigkeitstest: 8 MB von einem öffentlichen Messserver laden und die Zeit stoppen */
+async function speedTest(out){out.textContent='Messe…';const n=8e6,t0=Date.now();
+  try{const r=await fetch('https://speed.cloudflare.com/__down?bytes='+n,{cache:'no-store'});const b=await r.arrayBuffer();
+    const sec=(Date.now()-t0)/1000,mb=b.byteLength*8/1e6/sec;if(!r.ok||b.byteLength<n/2)throw new Error('x');
+    out.textContent=mb.toFixed(mb<10?1:0).replace('.',',')+' Mbit/s – '+(mb>=25?'reicht für 4K':mb>=8?'reicht für Full HD':mb>=4?'reicht knapp für HD':'zu langsam für flüssiges Fernsehen')+(S.current||S.vodNow?' (gemessen während der Wiedergabe)':'')}
+  catch(e){out.textContent='Messung nicht möglich. Internetverbindung prüfen.'}}
 const isLockedGroup=(pid,g)=>arrOf(P.locked,pid).includes(g);
 const isLocked=c=>isLockedGroup(c.pid,c.group);
 const isFav=c=>arrOf(P.fav,c.pid).includes(c.key);
@@ -1266,8 +1281,10 @@ function renderSettings(){
   <section><h2>Allgemein</h2><div class="card"><div class="grid3">
       <div class="fld"><label for="asSel">Beim Start von OCMate</label><select id="asSel">${[['','Nichts abspielen'],['play','Letzten Sender starten'],['fs','Letzten Sender im Vollbild starten']].map(([v,l])=>`<option value="${v}" ${(P.autoStart||'')===v?'selected':''}>${l}</option>`).join('')}</select></div>
       <div class="fld"><label for="sortSel">Reihenfolge der Kanäle</label><select id="sortSel"><option value="">Wie vom Anbieter</option><option value="az" ${P.sort==='az'?'selected':''}>A–Z</option></select></div>
+      <div class="fld"><label for="thSel">Farbschema</label><select id="thSel">${Object.keys(THEMES).map(k=>`<option value="${k}" ${(P.theme||'')===k?'selected':''}>${THEMES[k][0]}</option>`).join('')}</select></div>
       <div class="fld"><label for="fitSel">Bildformat</label><select id="fitSel">${FITS.map(([v,l])=>`<option value="${v}" ${(P.fit||'')===v?'selected':''}>${l}</option>`).join('')}</select></div>
-    </div></div></section>
+    </div>
+    <div class="acts" style="margin-top:12px;justify-content:flex-start;align-items:center"><button class="btn" data-act="speed">Internet-Geschwindigkeit testen</button><span class="note" id="spdOut"></span>${arrOf(P.hiddenCh,P.activeId).length?`<button class="btn" data-act="unhideCh">${arrOf(P.hiddenCh,P.activeId).length} ausgeblendete Sender wieder einblenden</button>`:''}</div></div></section>
   ${rems().length?`<section><h2>Erinnerungen</h2><p class="sub">OCMate meldet sich eine Minute vor Beginn, solange die App geöffnet ist.</p><div class="card">${rems().map((r,i)=>`<div class="plrow"><div class="pmeta"><b>${esc(r.t)}</b><small>${dayLabel(r.s)} ${hm(r.s)} · ${esc(r.cn||'')}</small></div><div class="acts"><button class="btn" data-act="remDel" data-id="${i}">Löschen</button></div></div>`).join('')}</div></section>`:''}
   <section><h2>EPG</h2><p class="sub">${esc(p?p.name:'')} · ${epgState}</p>
     <div class="card">
@@ -1315,7 +1332,7 @@ async function onSettingsClick(e){
   if(a!=='del')delArm=null;if(a!=='reset')resetArm=false;
   if(a==='use'){await activate(id);go('live')}
   else if(a==='reload'){await activate(id);toast('Playlist neu geladen')}
-  else if(a==='del'){if(delArm!==id){delArm=id;renderSettings();return}delArm=null;if(hasPin()&&!(await askPin('PIN zum Löschen eingeben'))){renderSettings();return}P.playlists=P.playlists.filter(x=>x.id!==id);dropText(id);epgCacheClear(id);['fav','favGroups','hist','hidden','locked','last','vodPos','vodFav','rem'].forEach(k=>delete P[k][id]);
+  else if(a==='del'){if(delArm!==id){delArm=id;renderSettings();return}delArm=null;if(hasPin()&&!(await askPin('PIN zum Löschen eingeben'))){renderSettings();return}P.playlists=P.playlists.filter(x=>x.id!==id);dropText(id);epgCacheClear(id);['fav','favGroups','hist','hidden','hiddenCh','locked','last','vodPos','vodFav','rem'].forEach(k=>delete P[k][id]);
     if(P.activeId===id){P.activeId=P.playlists[0]?P.playlists[0].id:null;save();await activate(P.activeId)}else{save();renderPlSel();renderSettings()}}
   else if(a==='epgSave'){const p=pl();p.epgUrl=fixUrl($('#eUrl').value);save();loadEPG(p,true).then(renderSettings);renderSettings()}
   else if(a==='pinSet'){const v=$('#pinNew').value;if(!/^\d{4}$/.test(v)){toast('Die PIN muss aus 4 Ziffern bestehen.');return}if(hasPin()&&!(await askPin('Aktuelle PIN eingeben')))return;P.pinH=pinHash(v);P.pin='';save();toast('PIN gespeichert');renderSettings()}
@@ -1323,6 +1340,8 @@ async function onSettingsClick(e){
   else if(a==='remote'){openRemote()}
   else if(a==='bkExport'){exportBackup()}
   else if(a==='ctryAll'){P.hidden[P.activeId]=[];save();renderGroups();renderChannels();renderSettings();const nb=$('[data-act="ctryAll"]');nb&&nb.focus({preventScroll:true});toast('Alle Gruppen eingeblendet')}
+  else if(a==='speed'){speedTest($('#spdOut'))}
+  else if(a==='unhideCh'){P.hiddenCh[P.activeId]=[];S._hc=null;save();renderGroups();renderChannels();renderSettings();toast('Alle Sender wieder eingeblendet.')}
   else if(a==='remDel'){rems().splice(+id,1);save();renderSettings();if(S.current)renderInfo()}
   else if(a==='clearHist'){P.hist[P.activeId]=[];save();renderGroups();toast('Verlauf geleert')}
   else if(a==='reset'){if(!resetArm){resetArm=true;renderSettings();return}resetArm=false;if(hasPin()&&!(await askPin('PIN zum Zurücksetzen eingeben'))){renderSettings();return}try{Object.keys(localStorage).filter(k=>k.startsWith('ocmate.')).forEach(k=>localStorage.removeItem(k))}catch(e){}try{indexedDB.deleteDatabase('ocmate')}catch(e){}setTimeout(()=>location.reload(),300)}
@@ -1340,6 +1359,7 @@ async function onSettingsChange(e){
   else if(t.id==='uaSel'||t.id==='uaOwn'){P.ua=t.id==='uaOwn'?t.value.trim():t.value;save();applyUA();renderSettings();toast('User-Agent gespeichert. Playlist mit „Neu laden“ erneut versuchen.')}
   else if(t.id==='asSel'){P.autoStart=t.value;save();toast('Gespeichert. Gilt ab dem nächsten Start.')}
   else if(t.id==='sortSel'){P.sort=t.value;save();renderChannels()}
+  else if(t.id==='thSel'){P.theme=t.value;save();applyTheme()}
   else if(t.id==='fitSel'){P.fit=t.value;save();applyFit()}
   else if(t.id==='eTtl'){P.epgTtl=+t.value||12;save()}
   else if(t.id==='eOff'){const old=P.epgOffset;P.epgOffset=+t.value||0;save();if(pl()&&pl().type==='demo')loadEPG(pl());else{shiftEpg(P.epgOffset-old);refreshAll()}}
@@ -1406,7 +1426,7 @@ async function onAdd(e){
   P.playlists.push(p);save();
   await activate(id);adding=false;
   if(S.loadErr){
-    const msg=S.loadErr;P.playlists=P.playlists.filter(x=>x.id!==id);dropText(id);delete S.volatileText[id];['fav','favGroups','hist','hidden','locked','last','vodPos','vodFav','rem'].forEach(k=>delete P[k][id]);save();
+    const msg=S.loadErr;P.playlists=P.playlists.filter(x=>x.id!==id);dropText(id);delete S.volatileText[id];['fav','favGroups','hist','hidden','hiddenCh','locked','last','vodPos','vodFav','rem'].forEach(k=>delete P[k][id]);save();
     if(prev&&P.playlists.some(x=>x.id===prev))await activate(prev);else{P.activeId=P.playlists[0]?P.playlists[0].id:null;save();renderPlSel()}
     addMsg={t:'Nicht gespeichert: '+msg,k:'err'};renderSettings();const f=$('#aUrl')||$('#aSrv');f&&f.focus();return}
   addDraft=null;addMsg=null;addMode='url';
@@ -1581,8 +1601,12 @@ function openMovie(v){const e=vodEntry(v);
   xtApi('get_vod_info','&vod_id='+encodeURIComponent(v.id)).then(d=>{const i=(d&&d.info)||{},pl=$('#vPlot'),sb=$('#vSub');
     if(d&&d.movie_data&&d.movie_data.container_extension)v.ext=d.movie_data.container_extension;
     if(pl&&!$('#modal').hidden){pl.textContent=i.plot||i.description||'';
-      sb.textContent=[String(i.releasedate||i.release_date||'').slice(0,4),i.duration,i.genre,i.rating&&+i.rating?'Bewertung '+(+i.rating).toFixed(1):''].filter(Boolean).join(' · ')}}).catch(()=>{});
+      sb.textContent=[String(i.releasedate||i.release_date||'').slice(0,4),i.duration,i.genre,i.rating&&+i.rating?'Bewertung '+(+i.rating).toFixed(1):''].filter(Boolean).join(' · ');vodCredits(i)}}).catch(()=>{});
 }
+/* Besetzung und Regie unter die Beschreibung setzen (Angaben des Anbieters) */
+function vodCredits(i){const pl=$('#vPlot');if(!pl||$('#vCred'))return;const cast=String(i.cast||i.actors||'').trim(),dir=String(i.director||'').trim();if(!cast&&!dir)return;
+  const n=document.createElement('div');n.id='vCred';n.className='note';n.style.marginTop='8px';n.textContent=[cast?'Mit: '+cast.slice(0,220):'',dir?'Regie: '+dir.slice(0,80):''].filter(Boolean).join(' · ');
+  pl.parentNode.insertBefore(n,pl.nextSibling)}
 async function openSeries(v){
   openModal(vdetHead(v,[v.year,v.rating&&+v.rating?'Bewertung '+(+v.rating).toFixed(1):''].filter(Boolean).join(' · '))+
     `<div class="seg" id="vSeasons" role="group" aria-label="Staffel"></div><div class="picklist" id="vEps"><div class="empty">Folgen werden geladen…</div></div><div class="acts">${favBtn(v)}<button class="btn" data-a="x">Schließen</button></div>`,m=>{
@@ -1591,6 +1615,7 @@ async function openSeries(v){
   let d;try{d=await xtApi('get_series_info','&series_id='+encodeURIComponent(v.id))}catch(e){const b=$('#vEps');if(b)b.innerHTML='<div class="empty">'+esc(netMsg(e))+'</div>';return}
   const box=$('#vEps');if(!box||$('#modal').hidden)return;
   if(d&&d.info&&d.info.plot&&$('#vPlot'))$('#vPlot').textContent=d.info.plot;
+  if(d&&d.info){const i=d.info,sb=$('#vSub');if(sb&&i.genre&&sb.textContent.indexOf(i.genre)<0)sb.textContent=[sb.textContent,i.genre].filter(Boolean).join(' · ');vodCredits(i)}
   const eps=(d&&d.episodes)||{},seasons=Object.keys(eps).sort((a,b)=>a-b);
   if(!seasons.length){box.innerHTML='<div class="empty">Keine Folgen gefunden.</div>';return}
   const list=sn=>(eps[sn]||[]).map(x=>({kind:'ep',id:String(x.id),name:v.name,icon:v.icon,ext:x.container_extension||'mp4',
@@ -1673,7 +1698,7 @@ function openPlayerMenu(focusSel){const vod=S.vodNow,c=S.current;if(!vod&&!c)ret
     ${vod&&canSpeed()?`<div class="optrow"><span>Tempo</span>${seg('speed',[[1,'1×'],[1.25,'1,25×'],[1.5,'1,5×'],[2,'2×']],S.speed||1)}</div>`:''}
     <div class="optrow"><span>Sleep-Timer${left?' · noch '+left+' Min':''}</span>${seg('sleep',SLEEPS,S.sleepAt?S.sleepMin:0)}</div>
     <div class="note mono" id="sInfo">${esc(sinfo)}</div>
-    <div class="acts" style="justify-content:flex-start">${vod?'':`<button class="btn${isFav(c)?' on':''}" data-a="fav">${ic('star',isFav(c)?'fill':'')} Favorit</button><button class="btn" data-a="list">Senderliste</button>`}${hasExt()&&S.nowUrl?`<button class="btn" data-a="ext">${IS_IOS_APP?'In VLC öffnen':'Externer Player'}</button>`:''}${!vod&&isFs()?'<button class="btn" data-a="fsx">Vollbild beenden</button>':''}<button class="btn primary" data-a="x">Schließen</button></div>`,m=>{
+    <div class="acts" style="justify-content:flex-start">${vod?'':`<button class="btn${isFav(c)?' on':''}" data-a="fav">${ic('star',isFav(c)?'fill':'')} Favorit</button><button class="btn" data-a="list">Senderliste</button>`}${hasExt()&&S.nowUrl?`<button class="btn" data-a="ext">${IS_IOS_APP?'In VLC öffnen':'Externer Player'}</button>`:''}${vod?'':'<button class="btn" data-a="hide">Sender ausblenden</button>'}${!vod&&isFs()?'<button class="btn" data-a="fsx">Vollbild beenden</button>':''}<button class="btn primary" data-a="x">Schließen</button></div>`,m=>{
     $$('select[data-proxy]',m).forEach(s=>{const o=$('#'+s.dataset.proxy);s.value=o.value;s.onchange=()=>{o.value=s.value;o.onchange&&o.onchange()}});
     m.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
       if(d.fit!=null){P.fit=d.fit;save();applyFit();openPlayerMenu(`[data-fit="${d.fit}"]`)}
@@ -1682,6 +1707,7 @@ function openPlayerMenu(focusSel){const vod=S.vodNow,c=S.current;if(!vod&&!c)ret
       else if(d.a==='fav'){toggleFav(c);openPlayerMenu('[data-a="fav"]')}
       else if(d.a==='list'){closeModal(null);openChList()}
       else if(d.a==='ext'){closeModal(null);extOpen()}
+      else if(d.a==='hide'){closeModal(null);hideChannel(c)}
       else if(d.a==='fsx'){closeModal(null);setFs(false)}
       else if(d.a==='x')closeModal(null)});
     const f=focusSel&&m.querySelector(focusSel);if(f)f.focus()})}
@@ -1862,7 +1888,7 @@ setInterval(()=>{if(S.view==='live'){refreshRows();const a=document.activeElemen
 /* ---------- Start ---------- */
 if(!P.playlists.length){P.playlists.push({id:'demo',name:'OCMate Demo',type:'demo'});P.activeId='demo';save()}
 if(!pl())P.activeId=P.playlists[0].id;
-applyUA();applyFit();buildMV();renderPlSel();
+applyTheme();applyUA();applyFit();buildMV();renderPlSel();
 activate(P.activeId).then(()=>{const c=P.autoStart&&S.byKey.get(P.last[P.activeId]);
   if(c&&!S.current&&!S.vodNow&&S.view==='live'&&!isLocked(c)&&!isHidden(c))play(c,{keepScroll:true}).then(()=>{if(P.autoStart==='fs'&&S.current===c&&!IS_IOS_APP)setFs(true)})});
 </script>
