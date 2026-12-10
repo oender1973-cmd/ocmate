@@ -94,7 +94,7 @@ final class WebViewController: UIViewController, WKURLSchemeHandler, WKScriptMes
           var origFetch = window.fetch.bind(window);
           window.fetch = function(input, init){
             var u = typeof input === 'string' ? input : (input && input.url) || String(input);
-            if (/^https?:\\/\\//i.test(u)) { return origFetch('ocmate://app/__proxy?u=' + encodeURIComponent(u), init); }
+            if (/^https?:\\/\\//i.test(u)) { var st = /\\.ts(\\?|$)|\\/\\d+(\\?|$)|[?&](output|extension|type)=(ts|mpegts)/i.test(u) ? '&s=1' : ''; return origFetch('ocmate://app/__proxy?u=' + encodeURIComponent(u) + st, init); }
             return origFetch(input, init);
           };
         })();
@@ -159,7 +159,10 @@ final class WebViewController: UIViewController, WKURLSchemeHandler, WKScriptMes
            let target = URLComponents(url: url, resolvingAgainstBaseURL: false)?
                .queryItems?.first(where: { $0.name == "u" })?.value,
            let targetURL = URL(string: target) {
-            forward(task, to: targetURL)
+            // Nur Streams laufen stückweise; Playlists, EPG und API wie bisher als ganze Antwort
+            let stream = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                .queryItems?.contains(where: { $0.name == "s" && $0.value == "1" }) ?? false
+            if stream { forwardStream(task, to: targetURL) } else { forwardWhole(task, to: targetURL) }
             return
         }
 
@@ -185,7 +188,8 @@ final class WebViewController: UIViewController, WKURLSchemeHandler, WKScriptMes
         }
     }
 
-    private func forward(_ task: WKURLSchemeTask, to target: URL) {
+    /// Live-Streams (MPEG-TS): Antwort und Daten stückweise durchreichen
+    private func forwardStream(_ task: WKURLSchemeTask, to target: URL) {
         var request = URLRequest(url: target)
         request.httpMethod = task.request.httpMethod ?? "GET"
         request.httpBody = task.request.httpBody
@@ -246,6 +250,48 @@ final class WebViewController: UIViewController, WKURLSchemeHandler, WKScriptMes
         } else {
             respond(relay.task, url: relay.url, status: 502, headers: [:], body: Data())
         }
+    }
+
+    private func forwardWhole(_ task: WKURLSchemeTask, to target: URL) {
+        var request = URLRequest(url: target)
+        request.httpMethod = task.request.httpMethod ?? "GET"
+        request.httpBody = task.request.httpBody
+        for (key, value) in task.request.allHTTPHeaderFields ?? [:] {
+            let lower = key.lowercased()
+            if ["origin", "referer", "user-agent", "host", "accept-encoding"].contains(lower) { continue }
+            request.setValue(value, forHTTPHeaderField: key)
+        }
+        if userAgentChoice != "webview" {
+            request.setValue(userAgentChoice.isEmpty ? playerUA : userAgentChoice, forHTTPHeaderField: "User-Agent")
+        }
+
+        let id = ObjectIdentifier(task)
+        let requestURL = task.request.url ?? target
+        let dataTask = session.dataTask(with: request) { [weak self] data, response, error in
+            DispatchQueue.main.async {
+                guard let self = self, self.running.removeValue(forKey: id) != nil else { return }
+                if let error = error {
+                    let text = Self.describe(error)
+                    self.respond(task, url: requestURL, status: 502,
+                                 headers: ["Content-Type": "text/plain; charset=utf-8"],
+                                 body: Data(text.utf8))
+                    return
+                }
+                let http = response as? HTTPURLResponse
+                var headers: [String: String] = [:]
+                for (key, value) in http?.allHeaderFields ?? [:] {
+                    guard let k = key as? String else { continue }
+                    let lower = k.lowercased()
+                    if lower.hasPrefix("access-control-") || ["content-encoding", "content-length",
+                        "transfer-encoding", "set-cookie"].contains(lower) { continue }
+                    headers[k] = "\(value)"
+                }
+                self.respond(task, url: requestURL, status: http?.statusCode ?? 200,
+                             headers: headers, body: data ?? Data())
+            }
+        }
+        running[id] = dataTask
+        dataTask.resume()
     }
 
     private func respond(_ task: WKURLSchemeTask, url: URL, status: Int, headers: [String: String], body: Data) {

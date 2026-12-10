@@ -124,3 +124,8 @@ Die iPhone-Version liegt im Ordner `ios/` (Swift, gleiche Oberfläche). GitHub b
 - **iPhone spielt jetzt auch MPEG-TS** (ab iOS 17.1): Viele Anbieter liefern Sender nur als TS. Die App reicht Streams dafür jetzt fortlaufend durch und nutzt eine neuere Wiedergabe-Bibliothek (mpegts.js 1.8.2).
 - **Erlaubte Formate des Anbieters:** OCMate liest aus den Kontodaten, ob der Anbieter HLS und/oder TS erlaubt, und versucht nur passende Formate. Steht unter Einstellungen → Quellen.
 - **Verständlichere Fehlermeldung** auf dem iPhone, mit der tatsächlichen Antwort des Servers (HTTP-Status).
+
+## Neu in 3.6
+
+- **iPhone wieder wie 3.0:** Sender starten zuerst über den Apple-Player (HLS), die AirPlay-Umstellung aus 3.1 ist zurückgenommen. MPEG-TS wird nur noch als zweiter Versuch genutzt.
+- Playlists, EPG und API laufen auf dem iPhone wieder über den bewährten Abruf; nur Live-TS wird stückweise durchgereicht.
