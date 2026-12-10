@@ -5,7 +5,7 @@ import WebKit
 /// Abrufe der Oberfläche an IPTV-Server (Playlist, EPG, Xtream-API) leitet die App selbst weiter,
 /// dadurch gelten die Browser-Sperren für fremde Server (CORS) nicht.
 /// Videos spielt der eingebaute Apple-Player direkt ab.
-final class WebViewController: UIViewController, WKURLSchemeHandler, WKScriptMessageHandler, WKNavigationDelegate {
+final class WebViewController: UIViewController, WKURLSchemeHandler, WKScriptMessageHandler, WKNavigationDelegate, URLSessionDataDelegate {
 
     private static let scheme = "ocmate"
     private static let startURL = URL(string: "ocmate://app/ocmate.html")!
@@ -15,17 +15,26 @@ final class WebViewController: UIViewController, WKURLSchemeHandler, WKScriptMes
     private let store = Store()
     /// "" = Player-Kennung (Standard), "webview" = Kennung des Browsers, sonst eigener Wert
     private var userAgentChoice = ""
-    /// Laufende Weiterleitungen, damit abgebrochene Abrufe nicht mehr beantwortet werden
+    /// Eine laufende Weiterleitung: Antwort und Daten werden stückweise durchgereicht,
+    /// damit auch endlose Live-Streams (MPEG-TS) durch die App laufen können.
+    private final class Relay {
+        let task: WKURLSchemeTask
+        let url: URL
+        var answered = false
+        init(task: WKURLSchemeTask, url: URL) { self.task = task; self.url = url }
+    }
+    /// Nach Kennung der Netzwerk-Aufgabe; ein entfernter Eintrag bedeutet: Abruf wurde abgebrochen
+    private var relays: [Int: Relay] = [:]
     private var running: [ObjectIdentifier: URLSessionDataTask] = [:]
 
     private lazy var session: URLSession = {
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = 20
-        config.timeoutIntervalForResource = 300
+        config.timeoutIntervalForResource = 86400
         config.httpCookieAcceptPolicy = .always
         config.httpShouldSetCookies = true
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
-        return URLSession(configuration: config)
+        return URLSession(configuration: config, delegate: self, delegateQueue: .main)
     }()
 
     override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
@@ -170,8 +179,10 @@ final class WebViewController: UIViewController, WKURLSchemeHandler, WKScriptMes
 
     func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {
         let id = ObjectIdentifier(task)
-        running[id]?.cancel()
-        running[id] = nil
+        if let dataTask = running.removeValue(forKey: id) {
+            relays[dataTask.taskIdentifier] = nil
+            dataTask.cancel()
+        }
     }
 
     private func forward(_ task: WKURLSchemeTask, to target: URL) {
@@ -186,34 +197,55 @@ final class WebViewController: UIViewController, WKURLSchemeHandler, WKScriptMes
         if userAgentChoice != "webview" {
             request.setValue(userAgentChoice.isEmpty ? playerUA : userAgentChoice, forHTTPHeaderField: "User-Agent")
         }
-
-        let id = ObjectIdentifier(task)
-        let requestURL = task.request.url ?? target
-        let dataTask = session.dataTask(with: request) { [weak self] data, response, error in
-            DispatchQueue.main.async {
-                guard let self = self, self.running.removeValue(forKey: id) != nil else { return }
-                if let error = error {
-                    let text = Self.describe(error)
-                    self.respond(task, url: requestURL, status: 502,
-                                 headers: ["Content-Type": "text/plain; charset=utf-8"],
-                                 body: Data(text.utf8))
-                    return
-                }
-                let http = response as? HTTPURLResponse
-                var headers: [String: String] = [:]
-                for (key, value) in http?.allHeaderFields ?? [:] {
-                    guard let k = key as? String else { continue }
-                    let lower = k.lowercased()
-                    if lower.hasPrefix("access-control-") || ["content-encoding", "content-length",
-                        "transfer-encoding", "set-cookie"].contains(lower) { continue }
-                    headers[k] = "\(value)"
-                }
-                self.respond(task, url: requestURL, status: http?.statusCode ?? 200,
-                             headers: headers, body: data ?? Data())
-            }
-        }
-        running[id] = dataTask
+        let dataTask = session.dataTask(with: request)
+        relays[dataTask.taskIdentifier] = Relay(task: task, url: task.request.url ?? target)
+        running[ObjectIdentifier(task)] = dataTask
         dataTask.resume()
+    }
+
+    // MARK: Antwort stückweise durchreichen (läuft auf dem Hauptthread)
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+        guard let relay = relays[dataTask.taskIdentifier] else { completionHandler(.cancel); return }
+        let http = response as? HTTPURLResponse
+        var headers: [String: String] = ["Access-Control-Allow-Origin": "*"]
+        for (key, value) in http?.allHeaderFields ?? [:] {
+            guard let k = key as? String else { continue }
+            let lower = k.lowercased()
+            if lower.hasPrefix("access-control-") || ["content-encoding", "content-length",
+                "transfer-encoding", "set-cookie"].contains(lower) { continue }
+            headers[k] = "\(value)"
+        }
+        if let answer = HTTPURLResponse(url: relay.url, statusCode: http?.statusCode ?? 200,
+                                        httpVersion: "HTTP/1.1", headerFields: headers) {
+            relay.answered = true
+            relay.task.didReceive(answer)
+        }
+        completionHandler(.allow)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        guard let relay = relays[dataTask.taskIdentifier], relay.answered else { return }
+        relay.task.didReceive(data)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        guard let relay = relays.removeValue(forKey: task.taskIdentifier) else { return }
+        running[ObjectIdentifier(relay.task)] = nil
+        if let error = error {
+            if relay.answered {
+                relay.task.didFailWithError(error)
+            } else {
+                respond(relay.task, url: relay.url, status: 502,
+                        headers: ["Content-Type": "text/plain; charset=utf-8"],
+                        body: Data(Self.describe(error).utf8))
+            }
+        } else if relay.answered {
+            relay.task.didFinish()
+        } else {
+            respond(relay.task, url: relay.url, status: 502, headers: [:], body: Data())
+        }
     }
 
     private func respond(_ task: WKURLSchemeTask, url: URL, status: Int, headers: [String: String], body: Data) {

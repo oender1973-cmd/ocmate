@@ -118,3 +118,9 @@ Die iPhone-Version liegt im Ordner `ios/` (Swift, gleiche Oberfläche). GitHub b
 ## Neu in 3.4
 
 - **Kostenlose Sender ohne Abo:** Einstellungen → Quelle hinzufügen → „Kostenlose Sender", Länder wählen, fertig. Die Listen kommen aus dem offenen Verzeichnis [iptv-org](https://github.com/iptv-org/iptv) (frei empfangbare Streams). Gruppen tragen das Länderkürzel, Länderfilter und Lieblingsgruppen funktionieren wie gewohnt. Nicht jeder Sender läuft immer; eine Programmvorschau gibt es nur mit eigenem EPG-Link.
+
+## Neu in 3.5
+
+- **iPhone spielt jetzt auch MPEG-TS** (ab iOS 17.1): Viele Anbieter liefern Sender nur als TS. Die App reicht Streams dafür jetzt fortlaufend durch und nutzt eine neuere Wiedergabe-Bibliothek (mpegts.js 1.8.2).
+- **Erlaubte Formate des Anbieters:** OCMate liest aus den Kontodaten, ob der Anbieter HLS und/oder TS erlaubt, und versucht nur passende Formate. Steht unter Einstellungen → Quellen.
+- **Verständlichere Fehlermeldung** auf dem iPhone, mit der tatsächlichen Antwort des Servers (HTTP-Status).

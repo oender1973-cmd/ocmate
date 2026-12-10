@@ -449,7 +449,7 @@ const uid=()=>Math.random().toString(36).slice(2,10);
 const IS_TIZEN=!!window.tizen;
 const IS_IOS_APP=location.protocol==='ocmate:';
 const IN_APP=location.hostname==='appassets.androidplatform.net'||IS_TIZEN||IS_IOS_APP;
-const APP_VER='3.4';
+const APP_VER='3.5';
 const UA_PRESETS=[['','Standard (Player-Kennung, empfohlen)'],['webview','Browser (WebView)'],['Lavf/58.76.100','FFmpeg / Lavf'],['okhttp/4.12.0','OkHttp (Android-Player)']];
 const nativeStop=()=>{try{if(window.OCNative&&OCNative.stopStreams)OCNative.stopStreams()}catch(e){}};
 function applyUA(){try{if(window.OCNative&&OCNative.setUserAgent)OCNative.setUserAgent(P.ua||'')}catch(e){}}
@@ -561,7 +561,7 @@ async function loadXtream(p){
     xc:{base:b,user:u,pass:pw,id:s.stream_id,ext}}));
   const exp=info&&info.user_info&&info.user_info.exp_date?+info.user_info.exp_date*1000:0;
   const ui=(info&&info.user_info)||{};
-  const acct={max:+ui.max_connections||0,act:+ui.active_cons||0,status:String(ui.status||''),trial:String(ui.is_trial||'0')==='1'};
+  const acct={fmt:(Array.isArray(ui.allowed_output_formats)?ui.allowed_output_formats:[]).map(x=>String(x).toLowerCase()),max:+ui.max_connections||0,act:+ui.active_cons||0,status:String(ui.status||''),trial:String(ui.is_trial||'0')==='1'};
   return{list,epgUrl:`${b}/xmltv.php?${q}`,exp,acct};
 }
 
@@ -580,7 +580,7 @@ async function loadFree(p){const cc=(p.cc||[]).filter(c=>/^[a-z]{2}$/.test(c));i
   if(!list.length)throw err||new Error('Die kostenlosen Senderlisten sind gerade nicht erreichbar.');
   return{list,epgUrl:''}}
 /* Abo-Hinweise aus den Kontodaten des Anbieters: abgelaufen, läuft bald ab, alle Verbindungen belegt */
-function acctText(p){const a=p&&p.acct;if(!a)return'';return[a.status&&!/^active$/i.test(a.status)?'Status: '+a.status:'',a.trial?'Testzugang':'',a.max?`${a.act} von ${a.max} ${a.max===1?'Verbindung':'Verbindungen'} belegt`:''].filter(Boolean).join(' · ')}
+function acctText(p){const a=p&&p.acct;if(!a)return'';return[a.status&&!/^active$/i.test(a.status)?'Status: '+a.status:'',a.trial?'Testzugang':'',a.max?`${a.act} von ${a.max} ${a.max===1?'Verbindung':'Verbindungen'} belegt`:'',a.fmt&&a.fmt.length?'Formate: '+a.fmt.join(', '):''].filter(Boolean).join(' · ')}
 function acctHint(p){const a=p.acct||{},d=p.exp?Math.ceil((p.exp-Date.now())/864e5):null;
   if(/expired/i.test(a.status)||(d!==null&&d<=0))toast(`Abo bei „${p.name}“ ist abgelaufen${p.exp?' ('+new Date(p.exp).toLocaleDateString('de-DE')+')':''}. Sender starten vermutlich nicht.`,7000);
   else if(/banned|disabled/i.test(a.status))toast(`Der Anbieter meldet für „${p.name}“ den Status ${a.status}.`,7000);
@@ -832,11 +832,12 @@ function netMsg(e){
 function stopVideo(v){
   if(v._hls){v._hls.destroy();v._hls=null}
   if(v._ts){try{v._ts.pause();v._ts.unload();v._ts.detachMediaElement();v._ts.destroy()}catch(e){}v._ts=null}
+  v.onerror=null;v.onloadedmetadata=null;if(IS_IOS_APP)try{v.disableRemotePlayback=false}catch(e){}
   v.pause();v.removeAttribute('src');v.load();
 }
 /* MPEG-TS (.ts oder Xtream-Link ohne Endung) braucht mpegts.js; Browser spielen das nicht selbst */
 const isTsUrl=u=>/\.ts(\?|$)/i.test(u)||/\/\d+(\?|$)/.test(u)||/[?&](output|extension|type)=(ts|mpegts)/i.test(u);
-const canTs=()=>!IS_IOS_APP&&!!(window.mpegts&&mpegts.getFeatureList&&mpegts.getFeatureList().mseLivePlayback);
+const canTs=()=>!!(window.mpegts&&mpegts.getFeatureList&&mpegts.getFeatureList().mseLivePlayback);
 function playUrl(v,url,onErr,onReady,startMs){
   stopVideo(v);
   if(!IN_APP&&location.protocol==='https:'&&/^http:/i.test(url)){onErr('mixed');return}
@@ -854,7 +855,7 @@ function playUrl(v,url,onErr,onReady,startMs){
     h.loadSource(url);h.attachMedia(v);
   }else if(isTsUrl(url)&&canTs()){
     const t=mpegts.createPlayer({type:'mpegts',isLive:true,url},{enableWorker:false,lazyLoad:false,seekType:'param',liveBufferLatencyChasing:true,liveBufferLatencyMaxLatency:6,liveBufferLatencyMinRemain:1.5,stashInitialSize:256*1024});
-    v._ts=t;let done=false;
+    v._ts=t;let done=false;if(IS_IOS_APP)try{v.disableRemotePlayback=true}catch(e){}
     t.on(mpegts.Events.ERROR,(type,detail,info)=>{if(done)return;done=true;const code=info&&info.code;onErr(type===mpegts.ErrorTypes.NETWORK_ERROR?'net':'media',detail+(code&&code>0?' · HTTP '+code:'')+(info&&info.msg?' · '+String(info.msg).slice(0,80):''))});
     t.on(mpegts.Events.MEDIA_INFO,()=>onReady&&onReady(null));
     t.attachMediaElement(v);t.load();
@@ -867,8 +868,8 @@ function playUrl(v,url,onErr,onReady,startMs){
 const ERR={
   mixed:'Der Stream läuft über <b>http</b>, OCMate aber über <b>https</b>. Browser blockieren das. Öffne OCMate als lokale Datei oder frage deinen Anbieter nach https-Links.',
   net:IN_APP?'Der Stream ist nicht erreichbar. Der Kanal ist offline, oder dein Abo erlaubt gerade keine weitere Verbindung.':'Der Stream ist nicht erreichbar. Entweder ist der Kanal offline, oder der Server erlaubt keinen Zugriff aus dem Browser (CORS).',
-  ts:'Dieser Stream liefert MPEG-TS (.ts), und dieses Gerät kann das nicht abspielen. Bei Xtream das Format <b>m3u8</b> wählen.',
-  media:'Das Videoformat wird von diesem Browser nicht unterstützt oder der Stream ist fehlerhaft.'
+  ts:IS_IOS_APP?'Dein Anbieter liefert diesen Sender nur als MPEG-TS. Das iPhone spielt das erst ab iOS 17.1 selbst ab. Mit „In externem Player öffnen“ läuft er in VLC.':'Dieser Stream liefert MPEG-TS (.ts), und dieses Gerät kann das nicht abspielen. Bei Xtream das Format <b>m3u8</b> wählen.',
+  media:IS_IOS_APP?'Der Sender liefert gerade kein Bild, das das iPhone abspielen kann. Entweder sendet er im Moment nicht, oder der Anbieter liefert ein Format, das nur VLC abspielt.':IN_APP?'Der Sender liefert gerade kein abspielbares Bild. Entweder sendet er im Moment nicht, oder der Stream ist fehlerhaft.':'Das Videoformat wird von diesem Browser nicht unterstützt oder der Stream ist fehlerhaft.'
 };
 const video=$('#video');
 function showStage(html){const m=$('#stageMsg');if(html==null){m.hidden=true;return}m.innerHTML='<div class="msgbox">'+html+'</div>';m.hidden=false}
@@ -961,7 +962,12 @@ const PL={
     return!on}
 };
 const stalled=()=>AV.on?(AV.kind==='nat'&&!!PL.state().buffering):(!video.paused&&!video.ended&&video.readyState<3&&!!(video._hls||video._ts||video.getAttribute('src')));
-function playFail(k,det){const ap=pl(),gone=k==='net'&&ap&&ap.exp&&ap.exp<Date.now();showStage(`<div class="big err">Wiedergabe nicht möglich</div>${gone?'Dein Abo bei diesem Anbieter ist laut Kontodaten am '+new Date(ap.exp).toLocaleDateString('de-DE')+' abgelaufen.':ERR[k]||ERR.media}${det?`<div class="note mono" style="margin-top:10px">${esc(det)}</div>`:''}${hasExt()&&S.nowUrl?'<div style="margin-top:12px"><button class="btn" id="bExt" type="button">In externem Player öffnen</button></div>':''}`);const b=$('#bExt');if(b)b.onclick=()=>extOpen()}
+function playFail(k,det){const ap=pl(),gone=k==='net'&&ap&&ap.exp&&ap.exp<Date.now();showStage(`<div class="big err">Wiedergabe nicht möglich</div>${gone?'Dein Abo bei diesem Anbieter ist laut Kontodaten am '+new Date(ap.exp).toLocaleDateString('de-DE')+' abgelaufen.':ERR[k]||ERR.media}${det?`<div class="note mono" style="margin-top:10px">${esc(det)}</div>`:''}${hasExt()&&S.nowUrl?'<div style="margin-top:12px"><button class="btn" id="bExt" type="button">In externem Player öffnen</button></div>':''}`);const b=$('#bExt');if(b)b.onclick=()=>extOpen();if(IS_IOS_APP&&S.nowUrl)probe(S.nowUrl)}
+/* Der Apple-Player nennt keinen Grund. Ein kurzer Abruf zeigt, was der Server antwortet (Status, Inhaltstyp). */
+function probe(url){const tok=S.playToken,ac=window.AbortController?new AbortController():null,t=setTimeout(()=>ac&&ac.abort(),8000);
+  fetch(url,ac?{signal:ac.signal}:{}).then(r=>{clearTimeout(t);const ct=(r.headers.get('content-type')||'ohne Typ').split(';')[0],st=r.status;
+    const done=txt=>{ac&&ac.abort();if(S.playToken!==tok)return;const box=$('#stageMsg'),n=document.createElement('div');n.className='note mono';n.style.marginTop='8px';n.textContent='Server: HTTP '+st+' · '+ct+(txt?' · '+txt:'');const btn=$('#bExt');if(btn&&btn.parentNode&&btn.parentNode.parentNode)btn.parentNode.parentNode.insertBefore(n,btn.parentNode);else box.appendChild(n)};
+    if(st>=400||/text|json|html/i.test(ct))r.text().then(x=>done(x.replace(/\s+/g,' ').slice(0,90)),()=>done(''));else done('')}).catch(()=>clearTimeout(t))}
 function endVodQuiet(){if(!S.vodNow)return;vodSave();clearInterval(S.vodTimer);S.vodNow=null;S.speed=1;$('#vodHud').hidden=true;video.controls=!isFs()}
 async function play(c,opts={}){
   if(!c)return;
@@ -976,7 +982,10 @@ async function play(c,opts={}){
   // Xtream: zuerst MPEG-TS (bietet jeder Xtream-Server), dann HLS. Nie zwei Verbindungen gleichzeitig.
   const x=xcParts(c);let AVP=avUse(),urls,run;
   const setup=()=>{urls=[url];
-    if(!cu&&x&&(canTs()||AVP)){const base=url.replace(/\.(m3u8|ts)(\?.*)?$/i,'');urls=TIZ()&&AVP?[base+'.m3u8',base+'.ts']:[base+'.ts',base+'.m3u8']}
+    if(!cu&&x){const base=url.replace(/\.(m3u8|ts)(\?.*)?$/i,'');const fm=(pl()&&pl().acct&&pl().acct.fmt)||[],onlyTs=fm.length&&fm.indexOf('m3u8')<0,onlyHls=fm.length&&fm.indexOf('ts')<0;
+      // Reihenfolge: was der Anbieter laut Kontodaten erlaubt; sonst iPhone/Samsung zuerst HLS, Fire TV und Browser zuerst TS
+      urls=onlyTs?[base+'.ts']:onlyHls?[base+'.m3u8']:(TIZ()&&AVP)||IS_IOS_APP?[base+'.m3u8',base+'.ts']:[base+'.ts',base+'.m3u8'];
+      if(!AVP&&!canTs()&&!onlyTs)urls=[base+'.m3u8']}
     run=AVP?avPlay:(u,e,r)=>playUrl(video,u,e,r)};
   setup();
   const tried=[],token=Symbol();S.playToken=token;let cur=0,again=0,okAt=0,startAt=0,bad=0;

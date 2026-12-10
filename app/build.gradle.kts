@@ -11,8 +11,8 @@ android {
         applicationId = "de.onder.ocmate"
         minSdk = 21
         targetSdk = 34
-        versionCode = 17
-        versionName = "3.4"
+        versionCode = 18
+        versionName = "3.5"
     }
 
     // Fester Schlüssel, damit spätere Versionen sich über die alte App installieren lassen.
