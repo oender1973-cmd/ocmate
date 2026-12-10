@@ -114,3 +114,7 @@ Die iPhone-Version liegt im Ordner `ios/` (Swift, gleiche Oberfläche). GitHub b
 
 - **Abo-Hinweise (Xtream):** OCMate meldet, wenn das Abo abgelaufen ist, in den nächsten 7 Tagen abläuft oder alle Verbindungen belegt sind. Unter Einstellungen → Quellen stehen Testzugang und belegte Verbindungen.
 - **Qualitätskennzeichen:** Sender mit 4K, FHD oder HEVC im Namen tragen ein Kennzeichen in der Senderliste.
+
+## Neu in 3.4
+
+- **Kostenlose Sender ohne Abo:** Einstellungen → Quelle hinzufügen → „Kostenlose Sender", Länder wählen, fertig. Die Listen kommen aus dem offenen Verzeichnis [iptv-org](https://github.com/iptv-org/iptv) (frei empfangbare Streams). Gruppen tragen das Länderkürzel, Länderfilter und Lieblingsgruppen funktionieren wie gewohnt. Nicht jeder Sender läuft immer; eine Programmvorschau gibt es nur mit eigenem EPG-Link.

@@ -258,6 +258,8 @@ html.nat .player-col::after{content:"";flex:1;background:var(--bg)}
 .fld input,.fld select{background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:9px 11px;width:100%}
 .grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.ccgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;margin-bottom:8px}
+.ccgrid .btn{justify-content:flex-start}
 .seg{display:inline-flex;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:3px;gap:2px;flex-wrap:wrap}
 .seg button{background:none;border:0;padding:6px 12px;border-radius:6px;color:var(--muted)}
 .seg button[aria-pressed="true"]{background:var(--raise-2);color:var(--fg)}
@@ -447,7 +449,7 @@ const uid=()=>Math.random().toString(36).slice(2,10);
 const IS_TIZEN=!!window.tizen;
 const IS_IOS_APP=location.protocol==='ocmate:';
 const IN_APP=location.hostname==='appassets.androidplatform.net'||IS_TIZEN||IS_IOS_APP;
-const APP_VER='3.3';
+const APP_VER='3.4';
 const UA_PRESETS=[['','Standard (Player-Kennung, empfohlen)'],['webview','Browser (WebView)'],['Lavf/58.76.100','FFmpeg / Lavf'],['okhttp/4.12.0','OkHttp (Android-Player)']];
 const nativeStop=()=>{try{if(window.OCNative&&OCNative.stopStreams)OCNative.stopStreams()}catch(e){}};
 function applyUA(){try{if(window.OCNative&&OCNative.setUserAgent)OCNative.setUserAgent(P.ua||'')}catch(e){}}
@@ -564,6 +566,19 @@ async function loadXtream(p){
 }
 
 /* ---------- Kanäle aufbereiten ---------- */
+/* Kostenlose Sender: frei empfangbare Streams aus dem offenen Verzeichnis iptv-org, je Land eine Liste.
+   Die Gruppen bekommen das Länderkürzel vorangestellt, damit Länderfilter und Lieblingsgruppen wie gewohnt greifen. */
+const FREE_BASE='https://iptv-org.github.io/iptv/countries/';
+const FREE_CC=[['de','Deutschland'],['at','Österreich'],['ch','Schweiz'],['tr','Türkei'],['uk','Großbritannien'],['us','USA'],['fr','Frankreich'],['it','Italien'],['es','Spanien'],['nl','Niederlande'],['pl','Polen'],['gr','Griechenland'],['ru','Russland'],['ua','Ukraine'],['az','Aserbaidschan'],['bg','Bulgarien'],['ro','Rumänien'],['al','Albanien'],['rs','Serbien'],['hr','Kroatien'],['ba','Bosnien'],['in','Indien']];
+const FREE_CAT={General:'Allgemein',News:'Nachrichten',Sports:'Sport',Kids:'Kinder',Music:'Musik',Movies:'Filme',Series:'Serien',Entertainment:'Unterhaltung',Documentary:'Doku',Religious:'Religion',Education:'Bildung',Culture:'Kultur',Lifestyle:'Lifestyle',Business:'Wirtschaft',Legislative:'Parlament',Shop:'Shopping',Cooking:'Kochen',Travel:'Reise',Weather:'Wetter',Science:'Wissen',Comedy:'Comedy',Classic:'Klassiker',Animation:'Trickfilm',Family:'Familie',Outdoor:'Natur',Auto:'Auto',Relax:'Entspannung',Undefined:'Sonstige'};
+async function loadFree(p){const cc=(p.cc||[]).filter(c=>/^[a-z]{2}$/.test(c));if(!cc.length)throw new Error('Kein Land gewählt.');
+  const res=await Promise.all(cc.map(c=>fetchText(FREE_BASE+c+'.m3u').then(t=>({c,t}),e=>({c,e}))));
+  const list=[],seen=new Set();let err=null;
+  for(const r of res){if(r.e||!/#EXTINF/i.test(r.t)){err=r.e||err;continue}
+    for(const ch of parseM3U(r.t,p.id).list){if(seen.has(ch.url))continue;seen.add(ch.url);ch.num=0;
+      const g=String(ch.group||'').split(';')[0].trim();ch.group=r.c.toUpperCase()+' | '+(FREE_CAT[g]||g||'Sonstige');list.push(ch)}}
+  if(!list.length)throw err||new Error('Die kostenlosen Senderlisten sind gerade nicht erreichbar.');
+  return{list,epgUrl:''}}
 /* Abo-Hinweise aus den Kontodaten des Anbieters: abgelaufen, läuft bald ab, alle Verbindungen belegt */
 function acctText(p){const a=p&&p.acct;if(!a)return'';return[a.status&&!/^active$/i.test(a.status)?'Status: '+a.status:'',a.trial?'Testzugang':'',a.max?`${a.act} von ${a.max} ${a.max===1?'Verbindung':'Verbindungen'} belegt`:''].filter(Boolean).join(' · ')}
 function acctHint(p){const a=p.acct||{},d=p.exp?Math.ceil((p.exp-Date.now())/864e5):null;
@@ -1190,7 +1205,7 @@ function openCountries(){
 }
 /* Quelle wechseln: alle Playlists als große Knöpfe, plus neue Quelle hinzufügen */
 function openSources(){
-  const rows=P.playlists.map(p=>{const kind=p.type==='xtream'?'Xtream':p.type==='file'?'M3U-Datei':p.type==='demo'?'Demo':'M3U-Link';
+  const rows=P.playlists.map(p=>{const kind=p.type==='xtream'?'Xtream':p.type==='file'?'M3U-Datei':p.type==='demo'?'Demo':p.type==='free'?'Kostenlos':'M3U-Link';
     return`<button class="btn src${p.id===P.activeId?' on':''}" data-src="${esc(p.id)}"><span class="src-n">${esc(p.name)}</span><span class="cn">${kind}${p.id===P.activeId?' · aktiv':''}</span></button>`}).join('');
   openModal(`<h2>Quelle wechseln</h2><p>Jede Quelle behält ihre eigenen Favoriten, Länder- und Gruppen-Einstellungen.</p>
     <div class="srcs">${rows}</div>
@@ -1208,11 +1223,11 @@ function setCountry(tag){const pid=P.activeId,h=arrOf(P.hidden,pid),e=countrySta
   for(const g of e.groups){const i=h.indexOf(g);if(hide&&i<0)h.push(g);if(!hide&&i>=0)h.splice(i,1)}
   save();if(hide&&e.groups.includes(S.group))S.group='__all';keepFocus(renderGroups);renderChannels();
   toast(`${tag||'Gruppen ohne Kürzel'}: ${e.groups.length} Gruppen ${hide?'ausgeblendet':'eingeblendet'}`)}
-let addMode='url',delArm=null,resetArm=false,addDraft=null,addMsg=null,adding=false;
+let addMode='free',freeSel=['de'],delArm=null,resetArm=false,addDraft=null,addMsg=null,adding=false;
 const TXT='autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"';
 function renderSettings(){
   const p=pl(),pid=P.activeId,e=S.epgInfo,D=(addDraft&&addDraft.mode===addMode)?addDraft:{};
-  const plRows=P.playlists.map(x=>{const meta=x.type==='xtream'?`Xtream · ${esc(x.server)} · ${esc(x.user)}`:x.type==='file'?'M3U-Datei'+(x.volatile?' · nicht gespeichert, nach Neustart erneut hochladen':''):x.type==='demo'?'Eingebaute Testkanäle':`M3U · ${esc(x.url)}`;
+  const plRows=P.playlists.map(x=>{const meta=x.type==='xtream'?`Xtream · ${esc(x.server)} · ${esc(x.user)}`:x.type==='file'?'M3U-Datei'+(x.volatile?' · nicht gespeichert, nach Neustart erneut hochladen':''):x.type==='demo'?'Eingebaute Testkanäle':x.type==='free'?'Kostenlose Sender · '+esc((x.cc||[]).join(', ').toUpperCase()):`M3U · ${esc(x.url)}`;
     return`<div class="plrow"><div class="pmeta"><b>${esc(x.name)}${x.id===pid?' <span class="tag live" style="margin-left:6px">Aktiv</span>':''}</b><small>${meta}${x.exp?` · Abo bis ${new Date(x.exp).toLocaleDateString('de-DE')}`:''}${acctText(x)?' · '+esc(acctText(x)):''}</small></div><div class="acts">${x.id!==pid?`<button class="btn" data-act="use" data-id="${x.id}">Aktivieren</button>`:`<button class="btn" data-act="reload" data-id="${x.id}">Neu laden</button>`}<button class="btn danger" data-act="del" data-id="${x.id}">${delArm===x.id?'Wirklich löschen?':'Löschen'}</button></div></div>`}).join('')||'<p class="sub">Keine Playlist vorhanden.</p>';
   const lockedPid=arrOf(P.locked,pid),hiddenPid=arrOf(P.hidden,pid);
   const epgState=e.state==='ok'?`${e.matched} von ${S.channels.length} Kanälen zugeordnet · ${e.progs.toLocaleString('de-DE')} Sendungen · Stand ${dayLabel(e.at)} ${hm(e.at)}${e.refreshing?' · wird im Hintergrund aktualisiert':''}${e.warn?' · Aktualisierung fehlgeschlagen: '+esc(e.warn):''}`:e.state==='busy'?'Wird geladen…':e.state==='err'?'Fehler: '+esc(e.msg):'Kein EPG geladen.';
@@ -1222,9 +1237,11 @@ function renderSettings(){
   <section><h2>Quelle hinzufügen</h2>
     <div class="card">
       ${hasRemote()?`<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="btn primary" data-act="remote">Mit Handy einrichten (QR-Code)</button><span class="note">Zugangsdaten bequem am Handy oder PC eintippen.</span></div>`:''}
-      <div class="seg" role="group" aria-label="Quelle">${[['url','M3U-Link'],['file','M3U-Datei'],['xtream','Xtream Codes']].map(([k,l])=>`<button data-add="${k}" aria-pressed="${addMode===k}">${l}</button>`).join('')}</div>
+      <div class="seg" role="group" aria-label="Quelle">${[['free','Kostenlose Sender'],['url','M3U-Link'],['file','M3U-Datei'],['xtream','Xtream Codes']].map(([k,l])=>`<button data-add="${k}" aria-pressed="${addMode===k}">${l}</button>`).join('')}</div>
       <form id="addForm" class="card" style="background:transparent;border:0;padding:0" novalidate>
         <div class="fld"><label for="aName">Name (optional)</label><input id="aName" ${TXT} value="${esc(D.name||'')}" placeholder="z. B. Mein Anbieter"></div>
+        ${addMode==='free'?`<div class="fld"><label>Länder wählen</label><div class="ccgrid">${FREE_CC.map(([c,l])=>`<button type="button" class="btn${freeSel.indexOf(c)>=0?' on':''}" data-cc="${c}" aria-pressed="${freeSel.indexOf(c)>=0}">${l}</button>`).join('')}</div>
+          <div class="note">Frei empfangbare Sender ohne Abo und ohne Anmeldung, aus dem offenen Verzeichnis iptv-org. Nicht jeder Sender läuft immer, manche nur im jeweiligen Land. Eine Programmvorschau gibt es dafür nur mit eigenem EPG-Link.</div></div>`:''}
         ${addMode==='url'?`<div class="fld"><label for="aUrl">M3U-Link</label><input id="aUrl" type="text" inputmode="url" ${TXT} value="${esc(D.url||'')}" placeholder="http://…/get.php?username=…"></div>`:''}
         ${addMode==='file'?`<div class="fld"><label for="aFile">M3U-Datei</label><input id="aFile" type="file" accept=".m3u,.m3u8,.txt,audio/x-mpegurl,application/vnd.apple.mpegurl"></div>`:''}
         ${addMode==='xtream'?`<div class="fld"><label for="aSrv">Server-Adresse</label><input id="aSrv" type="text" inputmode="url" ${TXT} value="${esc(D.srv||'')}" placeholder="http://anbieter.tv:8080"></div>
@@ -1281,6 +1298,7 @@ function renderSettings(){
 }
 async function onSettingsClick(e){
   const ab=e.target.closest('[data-add]');if(ab){addMode=ab.dataset.add;renderSettings();return}
+  const ccB=e.target.closest('[data-cc]');if(ccB){const c=ccB.dataset.cc,i=freeSel.indexOf(c);if(i>=0)freeSel.splice(i,1);else freeSel.push(c);ccB.classList.toggle('on',i<0);ccB.setAttribute('aria-pressed',String(i<0));return}
   const cb=e.target.closest('[data-ctry]');if(cb){const t=cb.dataset.ctry;setCountry(t);renderSettings();const nb=$(`[data-ctry="${CSS.escape(t)}"]`);nb&&nb.focus({preventScroll:true});return}
   const b=e.target.closest('[data-act]');if(!b)return;const a=b.dataset.act,id=b.dataset.id;
   if(a!=='del')delArm=null;if(a!=='reset')resetArm=false;
@@ -1366,8 +1384,10 @@ async function onAdd(e){
   if(addMode==='url'&&!D.url){setAddMsg('Bitte den M3U-Link eintragen.','err');$('#aUrl').focus();return}
   if(addMode==='xtream'&&(!D.srv||!D.user||!D.pass)){setAddMsg('Bitte Server-Adresse, Benutzername und Passwort eintragen.','err');return}
   if(addMode==='file'&&!file){setAddMsg('Bitte eine M3U-Datei auswählen.','err');return}
+  if(addMode==='free'&&!freeSel.length){setAddMsg('Bitte mindestens ein Land wählen.','err');return}
   const id=uid(),name=D.name||hostName(D.url||D.srv)||(file&&file.name)||'Playlist';let p;
-  if(addMode==='url'){p={id,name,type:'url',url:D.url,epgUrl:D.epg};toXtream(p)}
+  if(addMode==='free')p={id,name:D.name||'Kostenlose Sender',type:'free',cc:FREE_CC.map(x=>x[0]).filter(c=>freeSel.indexOf(c)>=0),epgUrl:D.epg};
+  else if(addMode==='url'){p={id,name,type:'url',url:D.url,epgUrl:D.epg};toXtream(p)}
   else if(addMode==='xtream')p={id,name,type:'xtream',server:D.srv,user:D.user,pass:D.pass,ext:D.ext};
   else{const txt=await file.text();if(!/#EXTINF/i.test(txt)){setAddMsg('Die Datei sieht nicht wie eine M3U-Playlist aus.','err');return}
     p={id,name,type:'file',epgUrl:D.epg};S.volatileText[id]=txt;if(!saveText(id,txt))p.volatile=true}
@@ -1437,6 +1457,7 @@ async function activate(id){
   try{let r;
     if(p.type==='demo')r=parseM3U(DEMO_M3U,p.id);
     else if(p.type==='url'){const txt=await fetchText(p.url);if(!/#EXTINF/i.test(txt))throw new Error('Unter dem Link liegt keine M3U-Playlist.');r=parseM3U(txt,p.id)}
+    else if(p.type==='free')r=await loadFree(p);
     else if(p.type==='file'){const txt=S.volatileText[p.id]||loadText(p.id);if(!txt)throw new Error('Die Datei ist nicht mehr gespeichert. Bitte erneut hinzufügen.');r=parseM3U(txt,p.id)}
     else if(p.type==='xtream'){r=await loadXtream(p);p.exp=r.exp||0;p.acct=r.acct;save();setTimeout(()=>acctHint(p),3600)}
     if(P.activeId!==id)return;
