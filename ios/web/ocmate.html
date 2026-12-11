@@ -397,7 +397,7 @@ body.fs .osd{top:auto;bottom:calc(28px + env(safe-area-inset-bottom,0px));left:5
   <section id="vod" class="view" aria-label="Filme und Serien">
     <div class="col groups" id="vodCats"></div>
     <div class="col" id="vodCol">
-      <div class="chhead"><h2 id="vodTitle">Filme</h2><span id="vodCount"></span></div>
+      <div class="chhead"><h2 id="vodTitle">Filme</h2><span id="vodCount"></span><select id="vodSortSel" aria-label="Sortierung" style="margin-left:auto"><option value="">Reihenfolge des Anbieters</option><option value="new">Neu hinzugefügt</option><option value="az">A–Z</option><option value="rate">Beste Bewertung</option></select></div>
       <div class="vgrid" id="vodGrid"></div>
       <div class="sent" id="vodSent"></div>
     </div>
@@ -449,7 +449,7 @@ const uid=()=>Math.random().toString(36).slice(2,10);
 const IS_TIZEN=!!window.tizen;
 const IS_IOS_APP=location.protocol==='ocmate:';
 const IN_APP=location.hostname==='appassets.androidplatform.net'||IS_TIZEN||IS_IOS_APP;
-const APP_VER='3.7';
+const APP_VER='3.8';
 const UA_PRESETS=[['','Standard (Player-Kennung, empfohlen)'],['webview','Browser (WebView)'],['Lavf/58.76.100','FFmpeg / Lavf'],['okhttp/4.12.0','OkHttp (Android-Player)']];
 const nativeStop=()=>{try{if(window.OCNative&&OCNative.stopStreams)OCNative.stopStreams()}catch(e){}};
 function applyUA(){try{if(window.OCNative&&OCNative.setUserAgent)OCNative.setUserAgent(P.ua||'')}catch(e){}}
@@ -474,7 +474,7 @@ const ic=(n,cls='')=>`<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="tr
 /* ---------- Speicher ---------- */
 const LS='ocmate.v1';
 function loadP(){try{return JSON.parse(localStorage.getItem(LS))||{}}catch(e){return{}}}
-const P=Object.assign({playlists:[],activeId:null,fav:{},favGroups:{},hist:{},hidden:{},hiddenCh:{},theme:'',locked:{},vodPos:{},vodFav:{},rem:{},pin:'',epgOffset:0,last:{},xtExt:'m3u8',fit:'',autoStart:'',sort:'',epgTtl:12},loadP());
+const P=Object.assign({playlists:[],activeId:null,fav:{},favGroups:{},hist:{},hidden:{},hiddenCh:{},theme:'',vodSort:'',locked:{},vodPos:{},vodFav:{},rem:{},pin:'',epgOffset:0,last:{},xtExt:'m3u8',fit:'',autoStart:'',sort:'',epgTtl:12},loadP());
 /* Kindersicherung: Die PIN wird nur als Prüfwert gespeichert. Das hält Kinder ab, ist aber kein Schutz gegen Fachleute. */
 function pinHash(pin){let h1=0xdeadbeef^pin.length,h2=0x41c6ce57;const t='ocmate|'+pin;
   for(let r=0;r<1500;r++)for(let i=0;i<t.length;i++){const ch=t.charCodeAt(i)+r;h1=Math.imul(h1^ch,2654435761);h2=Math.imul(h2^ch,1597334677)}
@@ -605,6 +605,7 @@ function groupTag(n){const s=String(n).trim();
   return m?m[1]:''}
 const hidSet=()=>S._hc&&S._hcPid===P.activeId?S._hc:(S._hcPid=P.activeId,S._hc=new Set(arrOf(P.hiddenCh,P.activeId)));
 const isHidden=c=>arrOf(P.hidden,c.pid).includes(c.group)||hidSet().has(c.key);
+function moveFav(c,d){const f=arrOf(P.fav,c.pid),i=f.indexOf(c.key),j=i+d;if(i<0||j<0||j>=f.length)return false;f.splice(i,1);f.splice(j,0,c.key);save();if(S.group==='__fav')renderChannels(true);return true}
 function hideChannel(c){const L=arrOf(P.hiddenCh,P.activeId);if(L.indexOf(c.key)<0)L.push(c.key);S._hc=null;save();renderGroups();renderChannels();toast(c.name+' ausgeblendet. Rückgängig unter Einstellungen → Allgemein.',5000)}
 /* Farbschemata: nur die Farbvariablen werden getauscht */
 const THEMES={'':['Standard (Bernstein)',{}],black:['Tiefschwarz',{'--bg':'#000','--panel':'#07090c','--raise':'#10151b','--raise-2':'#18202a','--line':'#1c2733'}],
@@ -1523,8 +1524,8 @@ function toggleVodFav(v){if(!v||v.kind==='ep')return;const L=vodFavs(),i=L.findI
   if(inGrid){const c=$(`#vodGrid [data-vi="${idx}"]`)||$('#vodGrid [data-vi]');c&&c.focus({preventScroll:true})}}
 const vodStored=L=>L.map(x=>({kind:x.k.split(':')[0],id:x.k.split(':')[1],name:x.n,icon:x.i,ext:x.e}));
 const vodMap=(mode,x)=>mode==='movie'
-  ?{kind:'movie',id:String(x.stream_id),name:x.name||'Ohne Titel',icon:x.stream_icon||'',ext:x.container_extension||'mp4',rating:x.rating,c:String(x.category_id||'')}
-  :{kind:'series',id:String(x.series_id),name:x.name||'Ohne Titel',icon:x.cover||'',plot:x.plot||'',rating:x.rating,year:String(x.releaseDate||x.release_date||x.year||'').slice(0,4),c:String(x.category_id||'')};
+  ?{kind:'movie',id:String(x.stream_id),name:x.name||'Ohne Titel',icon:x.stream_icon||'',ext:x.container_extension||'mp4',rating:x.rating,added:+x.added||0,c:String(x.category_id||'')}
+  :{kind:'series',id:String(x.series_id),name:x.name||'Ohne Titel',icon:x.cover||'',plot:x.plot||'',rating:x.rating,year:String(x.releaseDate||x.release_date||x.year||'').slice(0,4),added:+x.last_modified||+x.added||0,c:String(x.category_id||'')};
 /* Suche über alle Kategorien: Die ganze Titelliste wird erst bei der ersten Suche geholt */
 async function vodAll(mode){const V=S.vod;if(V.all[mode])return V.all[mode];if(V.allBusy)return null;V.allBusy=true;const pid=P.activeId;
   try{const d=await xtApi(VOD_API[mode][1]);if(P.activeId===pid)V.all[mode]=(Array.isArray(d)?d:[]).map(x=>vodMap(mode,x))}catch(e){V.allErr=true}
@@ -1567,7 +1568,10 @@ async function selectVodCat(id){const V=S.vod,mode=V.mode,pid=P.activeId;
     catch(e){if(V.cat===id)vodMsg('<b>Titel konnten nicht geladen werden.</b><br>'+esc(netMsg(e)));return}}
   V.list=V.items.get(key);renderVodGrid();
 }
-function vodFiltered(){const V=S.vod,q=norm(V.q);if(!q)return V.list;
+const vodSorted=L=>{const m=P.vodSort,c=S.vod.cat;if(!m||c==='__cont'||c==='__fav'&&!S.vod.q)return L;
+  return L.slice().sort(m==='az'?byName:m==='rate'?(a,b)=>(+b.rating||0)-(+a.rating||0):(a,b)=>(b.added||0)-(a.added||0))};
+function vodFiltered(){return vodSorted(vodFilter0())}
+function vodFilter0(){const V=S.vod,q=norm(V.q);if(!q)return V.list;
   const all=q.length>=2&&V.all[V.mode];if(!all)return V.list.filter(x=>norm(x.name).includes(q));
   // Ausgeblendete Länder und (ohne PIN) Erwachsenen-Kategorien bleiben auch in der Suche draußen
   const ok=new Set(vodCatsVisible().filter(c=>!(hasPin()&&!S.unlocked&&ADULT.test(c.name))).map(c=>c.id)),out=[];
@@ -1698,7 +1702,7 @@ function openPlayerMenu(focusSel){const vod=S.vodNow,c=S.current;if(!vod&&!c)ret
     ${vod&&canSpeed()?`<div class="optrow"><span>Tempo</span>${seg('speed',[[1,'1×'],[1.25,'1,25×'],[1.5,'1,5×'],[2,'2×']],S.speed||1)}</div>`:''}
     <div class="optrow"><span>Sleep-Timer${left?' · noch '+left+' Min':''}</span>${seg('sleep',SLEEPS,S.sleepAt?S.sleepMin:0)}</div>
     <div class="note mono" id="sInfo">${esc(sinfo)}</div>
-    <div class="acts" style="justify-content:flex-start">${vod?'':`<button class="btn${isFav(c)?' on':''}" data-a="fav">${ic('star',isFav(c)?'fill':'')} Favorit</button><button class="btn" data-a="list">Senderliste</button>`}${hasExt()&&S.nowUrl?`<button class="btn" data-a="ext">${IS_IOS_APP?'In VLC öffnen':'Externer Player'}</button>`:''}${vod?'':'<button class="btn" data-a="hide">Sender ausblenden</button>'}${!vod&&isFs()?'<button class="btn" data-a="fsx">Vollbild beenden</button>':''}<button class="btn primary" data-a="x">Schließen</button></div>`,m=>{
+    <div class="acts" style="justify-content:flex-start">${vod?'':`<button class="btn${isFav(c)?' on':''}" data-a="fav">${ic('star',isFav(c)?'fill':'')} Favorit</button><button class="btn" data-a="list">Senderliste</button>`}${hasExt()&&S.nowUrl?`<button class="btn" data-a="ext">${IS_IOS_APP?'In VLC öffnen':'Externer Player'}</button>`:''}${!vod&&isFav(c)?'<button class="btn" data-a="favup">Favorit nach oben</button><button class="btn" data-a="favdn">Favorit nach unten</button>':''}${vod?'':'<button class="btn" data-a="hide">Sender ausblenden</button>'}${!vod&&isFs()?'<button class="btn" data-a="fsx">Vollbild beenden</button>':''}<button class="btn primary" data-a="x">Schließen</button></div>`,m=>{
     $$('select[data-proxy]',m).forEach(s=>{const o=$('#'+s.dataset.proxy);s.value=o.value;s.onchange=()=>{o.value=s.value;o.onchange&&o.onchange()}});
     m.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
       if(d.fit!=null){P.fit=d.fit;save();applyFit();openPlayerMenu(`[data-fit="${d.fit}"]`)}
@@ -1707,6 +1711,7 @@ function openPlayerMenu(focusSel){const vod=S.vodNow,c=S.current;if(!vod&&!c)ret
       else if(d.a==='fav'){toggleFav(c);openPlayerMenu('[data-a="fav"]')}
       else if(d.a==='list'){closeModal(null);openChList()}
       else if(d.a==='ext'){closeModal(null);extOpen()}
+      else if(d.a==='favup'||d.a==='favdn'){const f=arrOf(P.fav,c.pid);toast(moveFav(c,d.a==='favup'?-1:1)?`${c.name}: Platz ${f.indexOf(c.key)+1} von ${f.length} in den Favoriten`:'Steht schon ganz '+(d.a==='favup'?'oben':'unten')+'.')}
       else if(d.a==='hide'){closeModal(null);hideChannel(c)}
       else if(d.a==='fsx'){closeModal(null);setFs(false)}
       else if(d.a==='x')closeModal(null)});
@@ -1768,6 +1773,7 @@ $('#sched').onclick=e=>{const b=e.target.closest('[data-ps]');if(!b||!S.current)
 $('#bPrevCh').innerHTML=ic('up');$('#bNextCh').innerHTML=ic('down');$('#bLast').innerHTML=ic('back')+' Letzter';$('#bPip').innerHTML=ic('pip');$('#bFull').innerHTML=ic('full');$('#bOpt').innerHTML=ic('more');
 $('#bOpt').onclick=()=>{if(S.current||S.vodNow)openPlayerMenu();else toast('Erst einen Kanal starten.')};
 $('#vodOpt').onclick=()=>openPlayerMenu();
+$('#vodSortSel').value=P.vodSort||'';$('#vodSortSel').onchange=e=>{P.vodSort=e.target.value;save();renderVodGrid()};
 $('#stage').addEventListener('click',e=>{if(isFs()&&!S.vodNow&&!e.target.closest('button'))openChList()});
 $('#bPrevCh').onclick=()=>zap(-1);$('#bNextCh').onclick=()=>zap(1);
 $('#bLast').onclick=()=>S.prev&&play(S.prev,{keepScroll:true});

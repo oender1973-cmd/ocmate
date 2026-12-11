@@ -136,3 +136,8 @@ Die iPhone-Version liegt im Ordner `ios/` (Swift, gleiche Oberfläche). GitHub b
 - **Einzelne Sender ausblenden:** Optionen im laufenden Bild → „Sender ausblenden"; rückgängig unter Einstellungen → Allgemein.
 - **Geschwindigkeitstest:** Einstellungen → Allgemein, zeigt Mbit/s und ob es für HD oder 4K reicht.
 - **Film- und Seriendetails:** Besetzung, Regie und Genre aus den Angaben des Anbieters.
+
+## Neu in 3.8
+
+- **Favoriten umsortieren:** Optionen im laufenden Bild → „Favorit nach oben / nach unten".
+- **Filme und Serien sortieren:** Reihenfolge des Anbieters, Neu hinzugefügt, A–Z oder Beste Bewertung (Auswahl oben rechts in der Film-/Serienansicht).
